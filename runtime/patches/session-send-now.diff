@@ -1,0 +1,153 @@
+--- a/node_modules/@deepseek-ai/dsh-api-session-controller/lib/index.js
++++ b/node_modules/@deepseek-ai/dsh-api-session-controller/lib/index.js
+@@ -958,6 +958,15 @@
+ 				agent.inbox.remove(request.itemId);
+ 				agent.steer(message);
+ 				break;
++			case "send-now": {
++				this.ctx.get("sessionPersistence")?.dshGoDeletion?.assertAdmit(agent.id);
++				const running = agent.status === "running";
++				agent.inbox.remove(request.itemId);
++				if (running) agent.cancel({ kind: "user" }, { keepInbox: true });
++				agent.inbox.prepend("next-step", message);
++				agent.wakeDriver(running);
++				break;
++			}
+ 			/* v8 ignore next 2 -- closed-union exhaustiveness guard */
+ 			default: assertNever(request.action, "queue action");
+ 		}
+--- a/node_modules/@deepseek-ai/dsh-api-session-controller/lib/typert.host.js
++++ b/node_modules/@deepseek-ai/dsh-api-session-controller/lib/typert.host.js
+@@ -1561,6 +1561,8 @@
+   'kind': z.literal("remove").readonly(),
+ }), z.object({
+   'kind': z.literal("steer").readonly(),
++}), z.object({
++  'kind': z.literal("send-now").readonly(),
+ })]).readonly(),
+ }))
+ let _deepseek_ai_dsh_api_session_controller_session_updateQueue_result$schema$value
+@@ -1811,6 +1813,8 @@
+   'kind': z.literal("remove").readonly(),
+ }), z.strictObject({
+   'kind': z.literal("steer").readonly(),
++}), z.strictObject({
++  'kind': z.literal("send-now").readonly(),
+ })]).readonly(),
+ }))
+ let _deepseek_ai_dsh_api_session_controller_session_wait_parameter_0_strict$schema$value
+@@ -2555,13 +2559,13 @@
+             mode: 'strict',
+             typeSymbol: '@deepseek-ai/dsh-api-session-controller/types#SessionUpdateQueueRequest',
+             create: _deepseek_ai_dsh_api_session_controller_session_updateQueue_parameter_0$schema,
+-            jsonSchema: {"type":"object","properties":{"sessionId":{"type":"string"},"itemId":{"type":"string"},"action":{"oneOf":[{"type":"object","properties":{"kind":{"type":"string","const":"edit"},"content":{"type":"array","items":{"type":"object","properties":{"type":{"type":"string","const":"text"},"text":{"type":"string"}},"required":["type","text"],"additionalProperties":true},"description":"Non-empty text-only replacement content."}},"required":["kind","content"],"additionalProperties":true},{"type":"object","properties":{"kind":{"type":"string","const":"remove"}},"required":["kind"],"additionalProperties":true},{"type":"object","properties":{"kind":{"type":"string","const":"steer"}},"required":["kind"],"additionalProperties":true}]}},"required":["sessionId","itemId","action"],"additionalProperties":true},
++            jsonSchema: {"type":"object","properties":{"sessionId":{"type":"string"},"itemId":{"type":"string"},"action":{"oneOf":[{"type":"object","properties":{"kind":{"type":"string","const":"edit"},"content":{"type":"array","items":{"type":"object","properties":{"type":{"type":"string","const":"text"},"text":{"type":"string"}},"required":["type","text"],"additionalProperties":true},"description":"Non-empty text-only replacement content."}},"required":["kind","content"],"additionalProperties":true},{"type":"object","properties":{"kind":{"type":"string","const":"remove"}},"required":["kind"],"additionalProperties":true},{"type":"object","properties":{"kind":{"type":"string","const":"steer"}},"required":["kind"],"additionalProperties":true},{"type":"object","properties":{"kind":{"type":"string","const":"send-now"}},"required":["kind"],"additionalProperties":true}]}},"required":["sessionId","itemId","action"],"additionalProperties":true},
+           },
+           strictCodec: {
+             mode: 'strict',
+             typeSymbol: '@deepseek-ai/dsh-api-session-controller/types#SessionUpdateQueueRequest',
+             create: _deepseek_ai_dsh_api_session_controller_session_updateQueue_parameter_0_strict$schema,
+-            jsonSchema: {"type":"object","properties":{"sessionId":{"type":"string"},"itemId":{"type":"string"},"action":{"oneOf":[{"type":"object","properties":{"kind":{"type":"string","const":"edit"},"content":{"type":"array","items":{"type":"object","properties":{"type":{"type":"string","const":"text"},"text":{"type":"string"}},"required":["type","text"],"additionalProperties":false},"description":"Non-empty text-only replacement content."}},"required":["kind","content"],"additionalProperties":false},{"type":"object","properties":{"kind":{"type":"string","const":"remove"}},"required":["kind"],"additionalProperties":false},{"type":"object","properties":{"kind":{"type":"string","const":"steer"}},"required":["kind"],"additionalProperties":false}]}},"required":["sessionId","itemId","action"],"additionalProperties":false},
++            jsonSchema: {"type":"object","properties":{"sessionId":{"type":"string"},"itemId":{"type":"string"},"action":{"oneOf":[{"type":"object","properties":{"kind":{"type":"string","const":"edit"},"content":{"type":"array","items":{"type":"object","properties":{"type":{"type":"string","const":"text"},"text":{"type":"string"}},"required":["type","text"],"additionalProperties":false},"description":"Non-empty text-only replacement content."}},"required":["kind","content"],"additionalProperties":false},{"type":"object","properties":{"kind":{"type":"string","const":"remove"}},"required":["kind"],"additionalProperties":false},{"type":"object","properties":{"kind":{"type":"string","const":"steer"}},"required":["kind"],"additionalProperties":false},{"type":"object","properties":{"kind":{"type":"string","const":"send-now"}},"required":["kind"],"additionalProperties":false}]}},"required":["sessionId","itemId","action"],"additionalProperties":false},
+           },
+         },
+       ],
+@@ -3457,7 +3461,7 @@
+           },
+           {
+             "name": "QueueAction",
+-            "declaration": "export type QueueAction = { readonly kind: 'edit'; readonly content: readonly TextBlock[]; } | { readonly kind: 'remove'; } | { readonly kind: 'steer'; };"
++            "declaration": "export type QueueAction = { readonly kind: 'edit'; readonly content: readonly TextBlock[]; } | { readonly kind: 'remove'; } | { readonly kind: 'steer'; } | { readonly kind: 'send-now'; };"
+           },
+           {
+             "name": "ReasoningBlock",
+--- a/node_modules/@deepseek-ai/dsh-api-session-controller/lib/typert.remote-client.js
++++ b/node_modules/@deepseek-ai/dsh-api-session-controller/lib/typert.remote-client.js
+@@ -1561,6 +1561,8 @@
+   'kind': z.literal("remove").readonly(),
+ }), z.object({
+   'kind': z.literal("steer").readonly(),
++}), z.object({
++  'kind': z.literal("send-now").readonly(),
+ })]).readonly(),
+ }))
+ let _deepseek_ai_dsh_api_session_controller_session_updateQueue_result$schema$value
+@@ -1811,6 +1813,8 @@
+   'kind': z.literal("remove").readonly(),
+ }), z.strictObject({
+   'kind': z.literal("steer").readonly(),
++}), z.strictObject({
++  'kind': z.literal("send-now").readonly(),
+ })]).readonly(),
+ }))
+ let _deepseek_ai_dsh_api_session_controller_session_wait_parameter_0_strict$schema$value
+@@ -2555,13 +2559,13 @@
+             mode: 'strict',
+             typeSymbol: '@deepseek-ai/dsh-api-session-controller/types#SessionUpdateQueueRequest',
+             create: _deepseek_ai_dsh_api_session_controller_session_updateQueue_parameter_0$schema,
+-            jsonSchema: {"type":"object","properties":{"sessionId":{"type":"string"},"itemId":{"type":"string"},"action":{"oneOf":[{"type":"object","properties":{"kind":{"type":"string","const":"edit"},"content":{"type":"array","items":{"type":"object","properties":{"type":{"type":"string","const":"text"},"text":{"type":"string"}},"required":["type","text"],"additionalProperties":true},"description":"Non-empty text-only replacement content."}},"required":["kind","content"],"additionalProperties":true},{"type":"object","properties":{"kind":{"type":"string","const":"remove"}},"required":["kind"],"additionalProperties":true},{"type":"object","properties":{"kind":{"type":"string","const":"steer"}},"required":["kind"],"additionalProperties":true}]}},"required":["sessionId","itemId","action"],"additionalProperties":true},
++            jsonSchema: {"type":"object","properties":{"sessionId":{"type":"string"},"itemId":{"type":"string"},"action":{"oneOf":[{"type":"object","properties":{"kind":{"type":"string","const":"edit"},"content":{"type":"array","items":{"type":"object","properties":{"type":{"type":"string","const":"text"},"text":{"type":"string"}},"required":["type","text"],"additionalProperties":true},"description":"Non-empty text-only replacement content."}},"required":["kind","content"],"additionalProperties":true},{"type":"object","properties":{"kind":{"type":"string","const":"remove"}},"required":["kind"],"additionalProperties":true},{"type":"object","properties":{"kind":{"type":"string","const":"steer"}},"required":["kind"],"additionalProperties":true},{"type":"object","properties":{"kind":{"type":"string","const":"send-now"}},"required":["kind"],"additionalProperties":true}]}},"required":["sessionId","itemId","action"],"additionalProperties":true},
+           },
+           strictCodec: {
+             mode: 'strict',
+             typeSymbol: '@deepseek-ai/dsh-api-session-controller/types#SessionUpdateQueueRequest',
+             create: _deepseek_ai_dsh_api_session_controller_session_updateQueue_parameter_0_strict$schema,
+-            jsonSchema: {"type":"object","properties":{"sessionId":{"type":"string"},"itemId":{"type":"string"},"action":{"oneOf":[{"type":"object","properties":{"kind":{"type":"string","const":"edit"},"content":{"type":"array","items":{"type":"object","properties":{"type":{"type":"string","const":"text"},"text":{"type":"string"}},"required":["type","text"],"additionalProperties":false},"description":"Non-empty text-only replacement content."}},"required":["kind","content"],"additionalProperties":false},{"type":"object","properties":{"kind":{"type":"string","const":"remove"}},"required":["kind"],"additionalProperties":false},{"type":"object","properties":{"kind":{"type":"string","const":"steer"}},"required":["kind"],"additionalProperties":false}]}},"required":["sessionId","itemId","action"],"additionalProperties":false},
++            jsonSchema: {"type":"object","properties":{"sessionId":{"type":"string"},"itemId":{"type":"string"},"action":{"oneOf":[{"type":"object","properties":{"kind":{"type":"string","const":"edit"},"content":{"type":"array","items":{"type":"object","properties":{"type":{"type":"string","const":"text"},"text":{"type":"string"}},"required":["type","text"],"additionalProperties":false},"description":"Non-empty text-only replacement content."}},"required":["kind","content"],"additionalProperties":false},{"type":"object","properties":{"kind":{"type":"string","const":"remove"}},"required":["kind"],"additionalProperties":false},{"type":"object","properties":{"kind":{"type":"string","const":"steer"}},"required":["kind"],"additionalProperties":false},{"type":"object","properties":{"kind":{"type":"string","const":"send-now"}},"required":["kind"],"additionalProperties":false}]}},"required":["sessionId","itemId","action"],"additionalProperties":false},
+           },
+         },
+       ],
+--- a/node_modules/@deepseek-ai/dsh-api-remotes/lib/client.js
++++ b/node_modules/@deepseek-ai/dsh-api-remotes/lib/client.js
+@@ -21908,7 +21908,8 @@
+ 					})).readonly().describe("Non-empty text-only replacement content.")
+ 				}),
+ 				zod.z.object({ "kind": zod.z.literal("remove").readonly() }),
+-				zod.z.object({ "kind": zod.z.literal("steer").readonly() })
++				zod.z.object({ "kind": zod.z.literal("steer").readonly() }),
++				zod.z.object({ "kind": zod.z.literal("send-now").readonly() })
+ 			]).readonly()
+ 		});
+ 		let _deepseek_ai_dsh_api_session_controller_session_updateQueue_result$schema$value;
+@@ -22176,7 +22177,8 @@
+ 					})).readonly().describe("Non-empty text-only replacement content.")
+ 				}),
+ 				zod.z.strictObject({ "kind": zod.z.literal("remove").readonly() }),
+-				zod.z.strictObject({ "kind": zod.z.literal("steer").readonly() })
++				zod.z.strictObject({ "kind": zod.z.literal("steer").readonly() }),
++				zod.z.strictObject({ "kind": zod.z.literal("send-now").readonly() })
+ 			]).readonly()
+ 		});
+ 		let _deepseek_ai_dsh_api_session_controller_session_wait_parameter_0_strict$schema$value;
+@@ -24454,6 +24456,15 @@
+ 											} },
+ 											"required": ["kind"],
+ 											"additionalProperties": true
++										},
++										{
++											"type": "object",
++											"properties": { "kind": {
++												"type": "string",
++												"const": "send-now"
++											} },
++											"required": ["kind"],
++											"additionalProperties": true
+ 										}
+ 									] }
+ 								},
+@@ -24519,6 +24530,15 @@
+ 											} },
+ 											"required": ["kind"],
+ 											"additionalProperties": false
++										},
++										{
++											"type": "object",
++											"properties": { "kind": {
++												"type": "string",
++												"const": "send-now"
++											} },
++											"required": ["kind"],
++											"additionalProperties": false
+ 										}
+ 									] }
+ 								},

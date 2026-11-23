@@ -146,7 +146,7 @@ test('failed first storage admission does not suppress a queued same-ID retry', 
   assert.equal((await f.commitPending()).length, 1);
 });
 
-test('a refused deletion cannot drop a queued prompt moved to steering', async t => {
+for (const kind of ['steer', 'send-now']) test(`a refused deletion cannot drop a queued prompt moved by ${kind}`, async t => {
   const f = await fixture(t);
   const root = mkdtempSync(join(temporary, 'queue-deletion-'));
   const entered = deferred(), release = deferred();
@@ -176,7 +176,7 @@ test('a refused deletion cannot drop a queued prompt moved to steering', async t
   });
   const refused = assert.rejects(deleting, { code: 'session-active' });
   await entered.promise;
-  const move = () => f.controller.updateQueue({ sessionId: f.agent.id, itemId: message.id, action: { kind: 'steer' } });
+  const move = () => f.controller.updateQueue({ sessionId: f.agent.id, itemId: message.id, action: { kind } });
   try {
     assert.equal(acquired.length, 1, 'deletion owns its operation lease before listing');
     await assert.rejects(move(), { code: 'not-found' });
@@ -194,4 +194,5 @@ test('a refused deletion cannot drop a queued prompt moved to steering', async t
   assert.deepEqual(await move(), { accepted: true });
   assert.deepEqual(f.inbox.nextTurn, []);
   assert.deepEqual(f.inbox.nextStep.map(item => item.id), [message.id]);
+  if (kind === 'send-now') assert.equal(f.agent.phase.abort.signal.aborted, true);
 });

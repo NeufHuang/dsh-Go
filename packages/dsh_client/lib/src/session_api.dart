@@ -600,16 +600,19 @@ class DshClient {
     );
   }
 
-  /// Edits/removes/steers a still-queued prompt (`session/updateQueue`).
+  /// Edits/removes/steers a queued prompt, or atomically sends it now.
   Future<void> updateQueue(
     String sessionId,
     String itemId, {
     String? editText,
     bool remove = false,
     bool steer = false,
+    bool sendNow = false,
   }) async {
     final Map<String, Object?> action = remove
         ? {'kind': 'remove'}
+        : sendNow
+        ? {'kind': 'send-now'}
         : steer
         ? {'kind': 'steer'}
         : {

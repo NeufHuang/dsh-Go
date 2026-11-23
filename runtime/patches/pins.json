@@ -658,6 +658,26 @@
         }
       }
     },
+    "session-send-now.diff": {
+      "0.2.2-rc.1": {
+        "node_modules/@deepseek-ai/dsh-api-remotes/lib/client.js": {
+          "after": "895cd46c45128ae4a1b419d435fdf1932c02f4d2796e0d8764fc9085e72e6f15",
+          "before": "5545b645c42e7b7387f7153552317cc94e323133d9857e17edf4fba3efa3a411"
+        },
+        "node_modules/@deepseek-ai/dsh-api-session-controller/lib/index.js": {
+          "after": "c233b157ec3845d7c309bf773803d8586bf6ff5cfc6cb639e2b773264904b4e2",
+          "before": "5e14c333b6e401448f17205b5afc4abfcd52b8ed706ff9253a43215a061c73cd"
+        },
+        "node_modules/@deepseek-ai/dsh-api-session-controller/lib/typert.host.js": {
+          "after": "417090826bae15ee411aa547f62427522f16ef94d178977156b5df38b07fc4d1",
+          "before": "f379a3a521f34078b9e540025ceeb4ab8727ef0116e8f36f6f031e6d47478aed"
+        },
+        "node_modules/@deepseek-ai/dsh-api-session-controller/lib/typert.remote-client.js": {
+          "after": "666b70962c36795988b2cd41e26212514f81ea892ae889f1624e994f990c673b",
+          "before": "ab88a2d3522b4f0d86af040c1673402efa0d66569bc6b296bac4e3281339bbcd"
+        }
+      }
+    },
     "session-title-word-prefix.diff": {
       "0.2.1-rc.4": {
         "node_modules/@deepseek-ai/dsh-session-title/lib/index.js": {
@@ -2417,6 +2437,7 @@
       "zzzzzzzzz-session-event-admission.diff",
       "zzzzzzzzz-session-id-membership.diff",
       "zzzzzzzzz-session-live-fingerprint.diff",
+      "session-send-now.diff",
       "zzzzzzzzz-stats-attempt-token.diff",
       "zzzzzzzzz-subprocess-idle-read.diff",
       "zzzzzzzzz-subprocess-utf8-cursor.diff",
@@ -2572,6 +2593,7 @@
       "zzzzzzzzz-session-event-admission.diff",
       "zzzzzzzzz-session-id-membership.diff",
       "zzzzzzzzz-session-live-fingerprint.diff",
+      "session-send-now.diff",
       "zzzzzzzzz-stats-attempt-token.diff",
       "zzzzzzzzz-subprocess-idle-read.diff",
       "zzzzzzzzz-subprocess-utf8-cursor.diff",

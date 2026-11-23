@@ -30,8 +30,15 @@ class PendingNoticeClient extends DshClient {
     String? editText,
     bool remove = false,
     bool steer = false,
+    bool sendNow = false,
   }) async {
-    calls.add('${remove ? 'remove' : 'steer'}:$itemId');
+    calls.add(
+      '${remove
+          ? 'remove'
+          : sendNow
+          ? 'send-now'
+          : 'steer'}:$itemId',
+    );
   }
 
   @override

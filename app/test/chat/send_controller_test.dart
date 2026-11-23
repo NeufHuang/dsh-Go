@@ -23,10 +23,11 @@ class _FakeClient extends DshClient {
   final imageData = <List<Map<String, Object?>>>[];
   final uploads = <String?>[];
   final queue = <(String itemId, bool remove, bool steer)>[];
+  final sendNowItems = <String>[];
   var cancels = 0;
 
   /// Every call in order: `upload:<name>`, `prompt:<mode>:<text>`, `cancel`,
-  /// `remove:<item>`, `steer:<item>`.
+  /// `remove:<item>`, `steer:<item>`, `send-now:<item>`.
   final calls = <String>[];
 
   /// Refuse inline images like DSH does for a text-only model (V4 Pro).
@@ -38,10 +39,12 @@ class _FakeClient extends DshClient {
   Object? uploadError;
   Object? promptError;
   Object? cancelError;
+  Object? sendNowError;
   Object? responseError;
 
-  /// Holds the prompt's result until completed.
+  /// Holds the prompt or atomic send-now result until completed.
   Completer<String>? promptResult;
+  Completer<void>? sendNowResult;
 
   @override
   bool supportsEndpoint(String endpoint) => endpoint != 'fileUploads/upload' || uploadsAllowed;
@@ -115,8 +118,25 @@ class _FakeClient extends DshClient {
     String? editText,
     bool remove = false,
     bool steer = false,
+    bool sendNow = false,
   }) async {
-    calls.add('${remove ? 'remove' : 'steer'}:$itemId');
+    if (sendNow) {
+      calls.add('send-now:$itemId');
+      sendNowItems.add(itemId);
+      if (sendNowError case final error?) throw error;
+      if (gone.contains(itemId)) {
+        throw const DshRemoteException('session/queue-item-not-found', 'queued item is no longer pending');
+      }
+      if (sendNowResult case final result?) await result.future;
+      return;
+    }
+    calls.add(
+      '${remove
+          ? 'remove'
+          : steer
+          ? 'steer'
+          : 'edit'}:$itemId',
+    );
     queue.add((itemId, remove, steer));
     if (gone.contains(itemId)) {
       throw const DshRemoteException('session/queue-item-not-found', 'queued item is no longer pending');
@@ -1352,7 +1372,7 @@ void main() {
             expect(returnedBeforePublication, isFalse, reason: 'waiting must observe the public inbox, not a delay.');
             expect(bubble('插话一').inboxId, 'i-插话一');
             expect(await chat().sendNow(bubble('插话一')), isEmpty);
-            expect(client.calls, ['remove:i-插话一', 'cancel', 'remove:i-排队', 'prompt:steer:插话一', 'prompt:queue:排队']);
+            expect(client.calls, ['send-now:i-插话一']);
           } finally {
             container.dispose();
           }
@@ -1370,49 +1390,43 @@ void main() {
       );
     });
 
-    test('立即发送: out, stop, back under the same request id', () async {
+    test('立即发送: one atomic action keeps the original request and bubble', () async {
       final ids = await waiting(['用中文']);
-      expect(bubble('用中文').slot, InboxSlot.nextStep);
-      expect(await chat().sendNow(bubble('用中文')), isEmpty);
-      expect(client.calls, ['remove:i-用中文', 'cancel', 'prompt:steer:用中文']);
-      expect(client.prompts.last.requestId, ids.single);
+      final original = bubble('用中文');
+      expect(original.slot, InboxSlot.nextStep);
+      expect(await chat().sendNow(original), isEmpty);
+      expect(client.calls, ['send-now:i-用中文']);
+      expect(client.sendNowItems, ['i-用中文']);
+      expect(client.prompts.single.requestId, ids.single);
+      expect(bubble('用中文').inboxId, original.inboxId);
       expect(state().stopping, isTrue);
     });
 
-    test('立即发送: the bubble stays put while it is out', () async {
+    test('立即发送: the bubble is never taken out while the Host acts', () async {
       final ids = await waiting(['用中文']);
-      client.promptResult = Completer<String>();
+      client.sendNowResult = Completer<void>();
       final sending = chat().sendNow(bubble('用中文'));
       await settle();
-      // The removal comes back as a canceled splice, like a withdrawal.
-      splice('next-step', removed: 1, canceled: true);
-      await settle();
-      final out = state().pending.single;
-      expect(out.requestId, ids.single);
-      expect(out.inboxId, isNull);
-      expect(out.mode, SendMode.now);
-      // Back before the inbox says so: still there.
-      client.promptResult!.complete(ids.single);
-      expect(await sending, isEmpty);
-      await settle();
+      expect(client.calls, ['send-now:i-用中文']);
       expect(state().pending.single.requestId, ids.single);
-      splice('next-step', inserted: [msg('i2', '用中文', ids.single)]);
-      await settle();
-      expect(state().pending.single.inboxId, 'i2');
-      expect(state().pending.single.slot, InboxSlot.nextStep);
+      expect(state().pending.single.inboxId, 'i-用中文');
+      expect(state().pending.single.mode, SendMode.steer);
+      client.sendNowResult!.complete();
+      expect(await sending, isEmpty);
+      expect(state().pending.single.inboxId, 'i-用中文');
     });
 
     test('立即发送: already read by the agent, nothing is stopped', () async {
       await waiting(['用中文']);
       client.gone.add('i-用中文');
       expect(await chat().sendNow(bubble('用中文')), isEmpty);
-      expect(client.calls, ['remove:i-用中文']);
+      expect(client.calls, ['send-now:i-用中文']);
       expect(state().stopping, isFalse);
       expect(state().error, isNull);
       expect(state().pending.single.inboxId, 'i-用中文');
     });
 
-    test('立即发送: files go up again, images inline', () async {
+    test('立即发送: files and images stay on the original Host message', () async {
       client.events.add(const SessionStatusEvent('s1', true));
       await settle();
       await chat().send('看看这个', attachments: [file, image]);
@@ -1421,54 +1435,42 @@ void main() {
       await settle();
       client.calls.clear();
       expect(await chat().sendNow(bubble('看看这个')), isEmpty);
-      // Taking it out retired the receipt of the first upload.
-      expect(client.calls, ['remove:i1', 'cancel', 'upload:notes.md', 'prompt:steer:看看这个']);
-      expect(client.prompts.last.receipts, ['receipt-notes.md']);
-      expect(client.prompts.last.images, 1);
-      expect(client.prompts.last.requestId, id);
+      expect(client.calls, ['send-now:i1']);
+      expect(client.prompts.single.receipts, ['receipt-notes.md']);
+      expect(client.prompts.single.images, 1);
+      expect(client.prompts.single.requestId, id);
     });
 
-    test('立即发送: the queue behind it goes back after it', () async {
+    test('立即发送: the Host owns ordering of the queue behind it', () async {
       await waiting(['插话'], ['先排的', '后排的']);
       expect(await chat().sendNow(bubble('先排的')), isEmpty);
-      expect(client.calls, ['remove:i-先排的', 'cancel', 'remove:i-后排的', 'prompt:queue:先排的', 'prompt:queue:后排的']);
+      expect(client.calls, ['send-now:i-先排的']);
     });
 
-    test('立即发送 on an interjection: the whole queue goes after it', () async {
+    test('立即发送 on an interjection is the same atomic action', () async {
       await waiting(['插话一', '插话二'], ['排队']);
       expect(await chat().sendNow(bubble('插话一')), isEmpty);
-      expect(client.calls, ['remove:i-插话一', 'cancel', 'remove:i-排队', 'prompt:steer:插话一', 'prompt:queue:排队']);
+      expect(client.calls, ['send-now:i-插话一']);
     });
 
-    test('立即发送: a stop that fails still puts it back', () async {
+    test('立即发送: a Host refusal keeps the pending bubble in place', () async {
       await waiting(['用中文']);
-      client.cancelError = StateError('raw');
+      client.sendNowError = const DshRemoteException('session/agent-busy', 'busy', {'reason': 'x'});
       expect(await chat().sendNow(bubble('用中文')), isEmpty);
-      expect(client.calls, ['remove:i-用中文', 'cancel', 'prompt:steer:用中文']);
+      expect(client.calls, ['send-now:i-用中文']);
+      expect(state().pending.single.inboxId, 'i-用中文');
       expect(state().stopping, isFalse);
-      expect(state().error, '没能停下，再试一次');
-    });
-
-    test('立即发送: not back in goes to the caller, bubble gone', () async {
-      await waiting(['用中文']);
-      client.promptError = const DshRemoteException('session/agent-busy', 'busy', {'reason': 'x'});
-      final prompt = bubble('用中文');
-      // What DSH reports for the removal.
-      splice('next-step', removed: 1, canceled: true);
-      final lost = await chat().sendNow(prompt);
-      expect([for (final p in lost) p.text], ['用中文']);
-      await settle();
-      expect(state().pending, isEmpty);
       expect(state().error, '发送失败：AI 正忙，稍后再试');
     });
 
-    test('立即发送: an unknown outcome keeps the request id for a retry', () async {
+    test('立即发送: an unknown outcome is not copied into the composer', () async {
       final ids = await waiting(['用中文']);
-      client.promptError = const DshCarrierLostException('gone');
-      expect(await chat().sendNow(bubble('用中文')), hasLength(1));
-      client.promptError = null;
-      await chat().send('用中文');
-      expect(client.prompts.last.requestId, ids.single);
+      client.sendNowError = const DshCarrierLostException('gone');
+      expect(await chat().sendNow(bubble('用中文')), isEmpty);
+      expect(client.prompts.single.requestId, ids.single);
+      expect(state().pending.single.inboxId, 'i-用中文');
+      expect(state().stopping, isFalse);
+      expect(state().error, isNotNull);
     });
 
     testWidgets('plain text from elsewhere can go now; attachments cannot', (tester) async {
@@ -1487,17 +1489,9 @@ void main() {
       expect(await chat().sendNow(bubble('带附件的')), isEmpty);
       expect(client.calls, isEmpty);
 
-      client.promptResult = Completer<String>();
-      final sending = chat().sendNow(bubble('电脑上发的'));
-      await publish();
-      splice('next-turn', removed: 1, canceled: true);
-      await publish();
-      // Ours while it is out: the bubble stays.
-      expect(bubble('电脑上发的').requestId, 'other');
-      client.promptResult!.complete('other');
-      await sending;
-      expect(client.calls, ['remove:i1', 'cancel', 'prompt:queue:电脑上发的']);
-      expect(client.prompts.last.requestId, 'other');
+      expect(await chat().sendNow(bubble('电脑上发的')), isEmpty);
+      expect(client.calls, ['send-now:i1']);
+      expect(client.prompts, isEmpty);
       // testWidgets checks pending timers before the outer tearDown runs.
       container.dispose();
     });
@@ -1507,7 +1501,8 @@ void main() {
       await settle();
       expect(state().running, isFalse);
       expect(await chat().sendNow(bubble('卡住的')), isEmpty);
-      expect(client.calls, ['remove:i1', 'prompt:queue:卡住的']);
+      expect(client.calls, ['send-now:i1']);
+      expect(state().stopping, isFalse);
     });
 
     test('stop: the last waiting prompt goes out and back, order kept', () async {

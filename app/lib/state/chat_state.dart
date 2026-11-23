@@ -1710,37 +1710,31 @@ class ChatController extends Notifier<ChatState> {
     return _putBack(operation, [last]);
   }
 
-  /// 「立即发送」: stops the running turn so [prompt] goes right away, in its
-  /// place among what else waits (「发送」 does the same for a prompt left
-  /// waiting with no turn running). It is taken out of the inbox first: gone
-  /// already means the agent has read it, and nothing is stopped. After the
-  /// stop it goes back, which starts the next turn, and prompts queued
-  /// behind it go back after it, or they would overtake it. Resolves to what
-  /// could not be put back (the screen returns it to the composer).
+  /// 「立即发送」由 Host 对原队列消息原子换序、按需停止当前回合并唤醒。
+  /// 不经过 remove + prompt，因此 request id、附件和历史身份都保持不变；
+  /// 老 Host 或不支持的远程 Host 会明确失败，绝不回退到会丢消息的流程。
   Future<List<PendingPrompt>> sendNow(PendingPrompt prompt) async {
     final client = _client;
     if (client == null || !_canControl || prompt.isAutomatic || prompt.inboxId == null || !prompt.resendable) {
       return const [];
     }
     final operation = _ChatOperation(ref, client, _syncScope);
-    final behind = [
-      for (final p in _waiting().skipWhile((p) => p.requestId != prompt.requestId).skip(1))
-        if (p.slot == InboxSlot.nextTurn && p.resendable) p,
-    ];
-    if (!await _takeOut(operation, prompt)) return const [];
-    if (!_currentOperation(operation)) return _retireTaken([prompt]);
-    // Stopped or not, it goes back: a turn that goes on takes it as before.
-    if (state.running) {
-      await _stop(operation, failure: appL10n.stateChatStopFailed);
-      if (!_currentOperation(operation)) return _retireTaken([prompt]);
+    final stopping = state.running;
+    if (stopping) _beginStopping(operation);
+    try {
+      await client.updateQueue(sessionId, prompt.inboxId!, sendNow: true);
+    } catch (error) {
+      if (!_currentOperation(operation)) return const [];
+      if (stopping) _endStopping();
+      if (error is DshRemoteException && error.code == 'session/queue-item-not-found') {
+        if (stopping) _publish();
+        return const [];
+      }
+      state = state.copyWith(error: chatErrorText(error, action: appL10n.stateSendFailed), clearNotice: true);
+      _publish();
+      return const [];
     }
-    final moved = [prompt];
-    for (final p in behind) {
-      if (!_currentOperation(operation)) return _retireTaken(moved);
-      if (await _takeOut(operation, p)) moved.add(p);
-    }
-    if (!_currentOperation(operation)) return _retireTaken(moved);
-    return _putBack(operation, moved);
+    return const [];
   }
 
   /// Takes [prompt] out of the inbox to send it again ([_putBack]); its
